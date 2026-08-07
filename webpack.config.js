@@ -10,34 +10,18 @@ const CopyPlugin = require("copy-webpack-plugin");
 /** @typedef {import('webpack').Configuration} WebpackConfig **/
 
 /**
- * Resolves the full runtime dependency closure of yaml-language-server and
- * returns one CopyPlugin pattern per dependency package.
- *
- * We can't just copy `node_modules/yaml-language-server/node_modules`
- * (the previous approach): npm only nests a dependency there when it
- * conflicts with something else in the tree, and hoists everything else to
- * the project's top-level node_modules instead. Which packages end up
- * nested vs. hoisted depends on the rest of this project's dependency tree
- * and can change on any `npm install`, so that copy silently ships an
- * incomplete bundle whenever a dependency happens to be hoisted (as most of
- * them currently are) - the packaged extension's yamlls fails at startup
- * with `Cannot find module 'vscode-languageserver/node'`.
- *
- * Instead, walk yaml-language-server's declared dependencies with Node's own
- * resolution algorithm (`require.resolve`, searching from each package's own
- * directory), so we find each dependency wherever npm actually put it.
+ * Copying node_modules/yaml-language-server/node_modules misses any
+ * dependency npm hoisted to the top-level node_modules instead of nesting,
+ * silently shipping a broken bundle. Resolve the real dependency closure
+ * instead, the way `require()` would.
  */
 function resolveYamlLanguageServerDependencyPatterns() {
   /** @type {Map<string, string>} package name -> resolved package directory */
   const resolved = new Map();
 
-  // Some packages (e.g. vscode-uri, vscode-languageserver-types) restrict
-  // their "exports" map and don't expose "./package.json", so resolving
-  // "<pkg>/package.json" directly fails for them. Resolving the package's
-  // main entry point works for every package (that's how `require(pkgName)`
-  // itself works), and the package directory is just the node_modules/<pkg>
-  // segment of that resolved path - read package.json from disk directly
-  // rather than through module resolution.
+  // require.resolve(`${pkgName}/package.json`) fails for packages whose
+  // "exports" map doesn't expose that subpath (e.g. vscode-uri), so resolve
+  // the main entry instead and derive the package dir from its path.
   function resolvePackageDir(pkgName, searchFromDir) {
     const entryPath = require.resolve(pkgName, { paths: [searchFromDir] });
     const marker = path.join("node_modules", ...pkgName.split("/"));
